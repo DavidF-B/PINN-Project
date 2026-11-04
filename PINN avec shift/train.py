@@ -18,7 +18,7 @@ print(f"Utilisation du matériel : {device}")
 
 class PINN(nn.Module):
 
-    def __init__(self, shift = shift):
+    def __init__(self, shift = shift, scale = scale):
         super().__init__()
         self.shift = shift
         self.scale = scale

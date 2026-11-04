@@ -4,26 +4,37 @@ from torch import nn
 import numpy as np
 from mpl_toolkits.mplot3d import Axes3D
 
-eps = 0.05
+eps = 0.001
+scale = 1000.0
+shift = -1.0
 
 def q_eps(y):
     return (1 - np.exp((y - 1) / eps)) / (1 - np.exp(-2 / eps))
 
 class PINN(nn.Module):
-    def __init__(self):
+    def __init__(self,shift=shift, scale=scale):
         super().__init__()
+        self.shift=shift
+        self.scale = scale
         self.linear1 = nn.Linear(2, 20)
         self.linear2 = nn.Linear(20, 20)
         self.linear3 = nn.Linear(20, 1)
         self.tanh = nn.Tanh()
 
-    def forward(self, x):
-        x = self.tanh(self.linear1(x))
-        x = self.tanh(self.linear2(x))
-        return self.linear3(x)
+    def forward(self,x):
+        x_coord = x[:,0:1]
+        y_coord = x[:,1:2]
+
+        y_transf = self.scale*(y_coord + self.shift)
+
+        x_transf = torch.cat((x_coord,y_transf),dim=1)
+        x_transf = self.tanh(self.linear1(x_transf))
+        x_transf = self.tanh(self.linear2(x_transf))
+        x_transf = self.linear3(x_transf)
+        return x_transf
 
 model = PINN()
-model.load_state_dict(torch.load(f"pinn_2D_eps_{eps}.pt", weights_only=True))
+model.load_state_dict(torch.load(f"pinn_2D_eps_{eps}_shift_{shift}_scale_{scale}.pt", weights_only=True))
 model.eval()
 
 
@@ -57,7 +68,7 @@ plt.suptitle(
     f"PINN vs solution analytique (eps = {eps})", fontsize=14, fontweight="bold"
 )
 plt.savefig(
-    f"Comparaison_PINN_vs_Solution_Analytique_2D_eps={eps}.png",
+    f"Comparaison_PINN_vs_Solution_Analytique_2D_eps={eps}_shift_{shift}_scale_{scale}.png",
     dpi=300,
     bbox_inches="tight",
 )
@@ -73,13 +84,13 @@ surf = ax.plot_surface(X, Y, u_pred, cmap="viridis", edgecolor="none", alpha=0.9
 ax.set_xlabel("x")
 ax.set_ylabel("y")
 ax.set_zlabel("T(x,y)")
-ax.set_title(f"Surface 3D du PINN (eps = {eps})")
+ax.set_title(f"Surface 3D du PINN (eps = {eps}_shift_{shift}_scale_{scale})")
 
 
 ax.view_init(elev=25, azim=-45)
 
 fig.colorbar(surf, ax=ax, shrink=0.5, aspect=10)
-plt.savefig(f"Surface_3D_eps_{eps}.png", bbox_inches="tight", dpi=300)
+plt.savefig(f"Surface_3D_eps_{eps}_shift_{shift}_scale_{scale}.png", bbox_inches="tight", dpi=300)
 plt.show()
 
 
@@ -120,5 +131,5 @@ plt.ylabel("T(1, y)")
 plt.title(f"Coupe 1D à x = 1 (eps = {eps})")
 plt.legend()
 plt.grid(True, linestyle=":", alpha=0.6)
-plt.savefig(f"Coupe_1D_y_eps_{eps}.png", bbox_inches="tight", dpi=300)
+plt.savefig(f"Coupe_1D_y_eps_{eps}_shift_{shift}_scale_{scale}.png", bbox_inches="tight", dpi=300)
 plt.show()

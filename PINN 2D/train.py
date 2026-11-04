@@ -4,11 +4,14 @@ import torch.nn as nn
 
 
 
-eps = 0.05
+eps = 0.001
 lr = 1e-3
 epochs = 10000
 N_r = 50
 N_bc = 50
+N_bl = 50
+shift = -1.0
+scale = 1000.0
 
 def q_eps(y):
     return (1-torch.exp((y-1)/eps))/(1-torch.exp(torch.tensor(-2/eps)))
@@ -16,44 +19,67 @@ def q_eps(y):
 
 class PINN(nn.Module):
 
-    def __init__(self):
+    def __init__(self, shift = shift, scale = scale):
         super().__init__()
+        self.shift = shift
+        self.scale = scale
         self.linear1 = nn.Linear(2,20)
         self.linear2 = nn.Linear(20,20)
         self.linear3 = nn.Linear(20,1)
         self.tanh = nn.Tanh()
 
     def forward(self,x):
-        x = self.tanh(self.linear1(x))
-        x = self.tanh(self.linear2(x))
-        x = self.linear3(x)
-        return x
+        x_coord = x[:,0:1]
+        y_coord = x[:,1:2]
+
+        y_transf = self.scale*(y_coord + self.shift)
+
+        x_transf = torch.cat((x_coord,y_transf),dim=1)
+        x_transf = self.tanh(self.linear1(x_transf))
+        x_transf = self.tanh(self.linear2(x_transf))
+        x_transf = self.linear3(x_transf)
+        return x_transf
 
 
 # Boundary Loss
-coord_add = torch.linspace(-1,1,N_bc).unsqueeze(1)
+coord_add = torch.linspace(-1,1-10*eps,N_bc).unsqueeze(1)
+coord_bl = torch.linspace(1-10*eps,1,N_bl).unsqueeze(1)
+# we want more points in the boundary layer
+coord_aug = torch.cat((coord_add,coord_bl),axis=0)
+coord_full = torch.linspace(-1,1,N_bc).unsqueeze(1)
 vec_bc_neg = torch.full_like(coord_add,-1)
 vec_bc_pos = torch.full_like(coord_add,1)
+ones_side = torch.ones_like(coord_aug)
 
 # Clockwise numbering of the rectangle's sides, starting from the top
-x_bc_1 = torch.cat((coord_add,vec_bc_pos),dim = 1)
-x_bc_2 = torch.cat((vec_bc_pos, coord_add), dim = 1)
-x_bc_3 = torch.cat((coord_add,vec_bc_neg),dim = 1)
-x_bc_4 = torch.cat((vec_bc_neg,coord_add),dim = 1)
+x_bc_1 = torch.cat((coord_full,vec_bc_pos),dim = 1)
+x_bc_2 = torch.cat((ones_side, coord_aug), dim = 1)
+x_bc_3 = torch.cat((coord_full,vec_bc_neg),dim = 1)
+x_bc_4 = torch.cat((-ones_side,coord_aug),dim = 1)
 
-u_bc_1 = torch.zeros_like(coord_add)
+u_bc_1 = torch.zeros_like(coord_full)
 u_bc_2 = q_eps(x_bc_2[:,1:2])
-u_bc_3 = coord_add
+u_bc_3 = coord_full
 u_bc_4 = -q_eps(x_bc_4[:,1:2])
 
 
 
 # Points inside the domain
 
-x_r_grid = torch.meshgrid(torch.linspace(-1+0.0001,1-0.0001,N_r),
-                          torch.linspace(-1+0.0001,1-0.0001,N_r), indexing="ij")
-x_r = torch.stack(x_r_grid,dim=-1) # shape (50,50,2)
-x_r = x_r.reshape(-1,2)
+# we want collocation points specifically inside the boundary layer
+x_bl_grid = torch.meshgrid(torch.linspace(-1+1e-2,1-1e-2,N_r),
+                          torch.linspace(1-10*eps,1-1e-2*eps,N_r)
+                          , indexing="ij")
+x_bl = torch.stack(x_bl_grid,dim=-1) # shape (50,50,2)
+x_bl = x_bl.reshape(-1,2)
+
+x_r_prime_grid = torch.meshgrid(torch.linspace(-1+1e-2,1-1e-2,N_r),
+                          torch.linspace(-1+1e-2,1-1e-2,N_r), indexing="ij")
+x_r_prime = torch.stack(x_r_prime_grid,dim=-1) # shape (50,50,2)
+x_r_prime = x_r_prime.reshape(-1,2)
+
+x_r = torch.cat((x_r_prime,x_bl),dim=0)
+
 x_r.requires_grad_(True)
 
 # Instanciation du modèle
@@ -119,8 +145,8 @@ for epoch in range(epochs):
         print(f"Epoch [{epoch+1}/{epochs}] - Loss Totale: {loss_tot.item():.6f} | Loss BC: {loss_bc.item():.6f} | Loss R: {loss_domain.item():.6f}")
 
 
-torch.save(model.state_dict(), f"pinn_2D_eps_{eps}.pt")
-print(f"Modèle sauvegardé sous 'pinn_2D_eps_{eps}.pt'")
+torch.save(model.state_dict(), f"pinn_2D_eps_{eps}_shift_{shift}_scale_{scale}.pt")
+print(f"Modèle sauvegardé sous 'pinn_2D_eps_{eps}_shift_{shift}_scale_{scale}.pt'")
 
 # --- TRACÉ DE LA LOSS ---
 plt.figure(figsize=(8, 5))
@@ -134,7 +160,7 @@ plt.ylabel("Loss (Échelle log)")
 plt.title("Évolution des pertes pendant l'entraînement du PINN")
 plt.legend()
 plt.grid(True, which="both", linestyle=":", alpha=0.6)
-plt.savefig(f"Evolution_de_la_loss_2D_eps={eps}.png")
+plt.savefig(f"Evolution_de_la_loss_2D_eps={eps}_shift_{shift}_scale_{scale}.png")
 plt.show()
 
 
