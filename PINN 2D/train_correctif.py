@@ -1,17 +1,24 @@
 import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
+import numpy as np
+import random
 
 
 
 eps = 0.001
 lr = 1e-3
-epochs = 10000
+epochs = 30000
 N_r = 129
 N_bc = 70
-N_bl = 100
+N_bl = 50
 shift = -1.0
-scale = 10.0
+scale = 1000.0
+
+seed = 42
+torch.manual_seed(seed)
+np.random.seed(seed)
+random.seed(seed)
 
 def q_eps(y):
     return (1-torch.exp((y-1)/eps))/(1-torch.exp(torch.tensor(-2/eps)))
@@ -67,15 +74,15 @@ u_bc_4 = -q_eps(x_bc_4[:,1:2])
 # Points inside the domain
 
 # we want collocation points specifically inside the boundary layer
-x_bl_grid = torch.meshgrid(torch.linspace(-1+1e-2,1-1e-2,N_r),
-                          torch.linspace(1-10*eps,1-1e-2*eps,N_r)
+x_bl_grid = torch.meshgrid(torch.linspace(-1+1e-2,1-1e-2,N_bl),
+                          torch.linspace(1-10*eps,1-1e-2*eps,N_bl)
                           , indexing="ij")
-x_bl = torch.stack(x_bl_grid,dim=-1) # shape (50,50,2)
+x_bl = torch.stack(x_bl_grid,dim=-1) 
 x_bl = x_bl.reshape(-1,2)
 
 x_r_prime_grid = torch.meshgrid(torch.linspace(-1+1e-2,1-1e-2,N_r),
                           torch.linspace(-1+1e-2,1-1e-2,N_r), indexing="ij")
-x_r_prime = torch.stack(x_r_prime_grid,dim=-1) # shape (50,50,2)
+x_r_prime = torch.stack(x_r_prime_grid,dim=-1) 
 x_r_prime = x_r_prime.reshape(-1,2)
 
 x_r = torch.cat((x_r_prime,x_bl),dim=0)
@@ -94,7 +101,9 @@ loss_bc_history = []
 loss_domain_history = []
 
 def u(x):
-    return x + model(x)
+    return x[:, 0:1] + model(x)
+
+scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=3000, gamma=0.5)
 
 for epoch in range(epochs):
 
@@ -144,12 +153,18 @@ for epoch in range(epochs):
 
     optimizer.step()
 
+    scheduler.step()
+
     if (epoch+1) % 500 == 0:
         print(f"Epoch [{epoch+1}/{epochs}] - Loss Totale: {loss_tot.item():.6f} | Loss BC: {loss_bc.item():.6f} | Loss R: {loss_domain.item():.6f}")
+        terms = [torch.mean((p - t)**2).item() for p, t in
+                zip((u_bc_pred_1, u_bc_pred_2, u_bc_pred_3, u_bc_pred_4),
+                 (u_bc_1, u_bc_2, u_bc_3, u_bc_4))]
+        print(f"BC haut: {terms[0]:.4f} | droite: {terms[1]:.4f} | bas: {terms[2]:.4f} | gauche: {terms[3]:.4f}")
 
 
-torch.save(model.state_dict(), f"pinn_2D_correctif_eps_{eps}_shift_{shift}_scale_{scale}.pt")
-print(f"Modèle sauvegardé sous 'pinn_2D_correctif_eps_{eps}_shift_{shift}_scale_{scale}.pt'")
+torch.save(model.state_dict(), f"pinn_2D_correctif_scheduler_eps_{eps}_shift_{shift}_scale_{scale}.pt")
+print(f"Modèle sauvegardé sous 'pinn_2D_correctif_scheduler_eps_{eps}_shift_{shift}_scale_{scale}.pt'")
 
 # --- TRACÉ DE LA LOSS ---
 plt.figure(figsize=(8, 5))
@@ -163,7 +178,7 @@ plt.ylabel("Loss (Échelle log)")
 plt.title("Évolution des pertes pendant l'entraînement du PINN")
 plt.legend()
 plt.grid(True, which="both", linestyle=":", alpha=0.6)
-plt.savefig(f"Evolution_de_la_loss_2D_correctif_eps={eps}_shift_{shift}_scale_{scale}.png")
+plt.savefig(f"Evolution_de_la_loss_2D_correctif_scheduler_eps={eps}_shift_{shift}_scale_{scale}.png")
 plt.show()
 
 

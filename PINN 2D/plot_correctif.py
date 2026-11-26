@@ -7,6 +7,7 @@ from mpl_toolkits.mplot3d import Axes3D
 eps = 0.001
 scale = 1000.0
 shift = -1.0
+Nx = 200
 
 def q_eps(y):
     return (1 - np.exp((y - 1) / eps)) / (1 - np.exp(-2 / eps))
@@ -34,24 +35,32 @@ class PINN(nn.Module):
         return x_transf
 
 model = PINN()
-model.load_state_dict(torch.load(f"pinn_2D_correctif_eps_{eps}_shift_{shift}_scale_{scale}.pt", weights_only=True))
+model.load_state_dict(torch.load(f"pinn_2D_correctif_scheduler_eps_{eps}_shift_{shift}_scale_{scale}.pt", weights_only=True))
 model.eval()
 
 def u(x):
-    return x + model(x)
+    return x[:, 0:1] + model(x)
 
 
-N = 200
-xs = np.linspace(-1, 1, N)
-X, Y = np.meshgrid(xs, xs, indexing="ij")            
-pts = np.stack((X, Y), axis=-1).reshape(-1, 2)       
+xs = np.linspace(-1, 1, Nx)
+
+# y : grille grossière à l'intérieur du domaine, fine dans la couche limite
+ys = np.concatenate((
+    np.linspace(-1, 1 - 20*eps, 200, endpoint=False),
+    np.linspace(1 - 20*eps, 1, 400),
+))
+Ny = len(ys)
+
+X, Y = np.meshgrid(xs, ys, indexing="ij")          # shape (Nx, Ny)
+pts = np.stack((X, Y), axis=-1).reshape(-1, 2)
 
 with torch.no_grad():
-    u_pred = u(torch.tensor(pts, dtype=torch.float32)).numpy().reshape(N, N)
+    u_pred = u(torch.tensor(pts, dtype=torch.float32)).numpy().reshape(Nx, Ny)
 
-u_exact = X * q_eps(Y)                            
-err = np.abs(u_pred - u_exact)
-
+u_exact = X * q_eps(Y)
+err = np.abs(u_pred - u_exact) 
+print("erreur max :", err.max())
+print("erreur L2 relative :", np.linalg.norm(err) / np.linalg.norm(u_exact))    
 
 fig, axs = plt.subplots(1, 3, figsize=(16, 4.5), constrained_layout=True)
 
@@ -71,7 +80,7 @@ plt.suptitle(
     f"PINN vs solution analytique (eps = {eps})", fontsize=14, fontweight="bold"
 )
 plt.savefig(
-    f"Comparaison_PINN_correctif_vs_Solution_Analytique_2D_eps={eps}_shift_{shift}_scale_{scale}.png",
+    f"Comparaison_PINN_correctif_scheduler_vs_Solution_Analytique_2D_eps={eps}_shift_{shift}_scale_{scale}.png",
     dpi=300,
     bbox_inches="tight",
 )
@@ -93,7 +102,7 @@ ax.set_title(f"Surface 3D du PINN (eps = {eps}_shift_{shift}_scale_{scale})")
 ax.view_init(elev=25, azim=-45)
 
 fig.colorbar(surf, ax=ax, shrink=0.5, aspect=10)
-plt.savefig(f"Surface_3D_correctif_eps_{eps}_shift_{shift}_scale_{scale}.png", bbox_inches="tight", dpi=300)
+plt.savefig(f"Surface_3D_correctif_scheduler_eps_{eps}_shift_{shift}_scale_{scale}.png", bbox_inches="tight", dpi=300)
 plt.show()
 
 
@@ -134,5 +143,5 @@ plt.ylabel("T(1, y)")
 plt.title(f"Coupe 1D à x = 1 (eps = {eps})")
 plt.legend()
 plt.grid(True, linestyle=":", alpha=0.6)
-plt.savefig(f"Coupe_1D_y_correctif_eps_{eps}_shift_{shift}_scale_{scale}.png", bbox_inches="tight", dpi=300)
+plt.savefig(f"Coupe_1D_y_correctif_scheduler_eps_{eps}_shift_{shift}_scale_{scale}.png", bbox_inches="tight", dpi=300)
 plt.show()
